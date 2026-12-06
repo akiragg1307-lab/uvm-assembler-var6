@@ -10,6 +10,7 @@ from typing import Dict, List, Optional, Sequence, TextIO, Tuple
 from src.decoder import decode_instruction, peek_instruction_size
 from src.errors import RuntimeUvmError, UvmError
 from src.spec import (
+    OPCODE_ASHR,
     OPCODE_LOAD_CONST,
     OPCODE_READ_MEM,
     OPCODE_WRITE_MEM,
@@ -70,6 +71,17 @@ class VirtualMachine:
         self.program_size = len(binary)
         self.pc = INITIAL_PC
 
+    def _execute_ashr(self, fields: Dict[str, int]) -> None:
+        """Выполняет побитовый арифметический сдвиг вправо (A=27)."""
+        operand_addr = self.read_cell(fields["C"])
+        left_val = self.read_cell(operand_addr)
+        shift_val = self.read_cell(fields["D"])
+        if shift_val < MIN_MEM_INDEX:
+            raise RuntimeUvmError(
+                f"Отрицательная величина сдвига: {shift_val}"
+            )
+        self.write_cell(fields["B"], left_val >> shift_val)
+
     def _execute_instruction(self, instruction: Instruction) -> None:
         """Выполняет одну декодированную инструкцию УВМ."""
         fields = instruction.as_dict()
@@ -84,6 +96,9 @@ class VirtualMachine:
         if opcode == OPCODE_WRITE_MEM:
             target_addr = self.read_cell(fields["C"])
             self.write_cell(target_addr, self.read_cell(fields["B"]))
+            return
+        if opcode == OPCODE_ASHR:
+            self._execute_ashr(fields)
             return
         raise RuntimeUvmError(f"Неподдерживаемая команда A={opcode}")
 

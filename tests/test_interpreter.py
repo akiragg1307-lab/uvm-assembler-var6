@@ -16,10 +16,14 @@ from src.parser import parse_assembly
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 COPY_PROGRAM = PROJECT_ROOT / "programs" / "copy_array.asm"
 SPEC_PROGRAM = PROJECT_ROOT / "programs" / "spec_tests.asm"
+ASHR_PROGRAM = PROJECT_ROOT / "programs" / "test_ashr.asm"
 
 EXPECTED_COPIED = [11, -22, 333, 0, 4096]
+EXPECTED_ASHR = [16, -4, -4, -77]
 DEST_START = 510
 DEST_END = 514
+ASHR_RES_START = 530
+ASHR_RES_END = 533
 SMALL_MEM_SIZE = 4
 FIRST_BYTE_CODE = 0x74
 SAMPLE_ADDR = 500
@@ -98,3 +102,44 @@ def test_interpreter_error_handling(tmp_path: Path) -> None:
     )
     assert code == EXIT_ERROR
     assert "Ошибка интерпретатора" in err_buf.getvalue()
+
+
+def test_ashr_alu_program(tmp_path: Path) -> None:
+    """Проверяет арифметический сдвиг вправо на положительных и отр. числах."""
+    bin_file = tmp_path / "ashr.bin"
+    dump_file = tmp_path / "ashr_dump.json"
+    assemble_file(ASHR_PROGRAM, bin_file)
+
+    code = main(
+        argv=[
+            "-i",
+            str(bin_file),
+            "-o",
+            str(dump_file),
+            "-r",
+            f"{ASHR_RES_START}-{ASHR_RES_END}",
+        ]
+    )
+    assert code == EXIT_SUCCESS
+    dump = json.loads(dump_file.read_text(encoding="utf-8"))
+    actual = [
+        dump["memory"][str(addr)]
+        for addr in range(ASHR_RES_START, ASHR_RES_END + 1)
+    ]
+    assert actual == EXPECTED_ASHR
+
+
+def test_ashr_negative_shift_raises(tmp_path: Path) -> None:
+    """Проверяет ошибку при отрицательной величине сдвига."""
+    src_file = tmp_path / "neg_shift.asm"
+    bin_file = tmp_path / "neg_shift.bin"
+    src_file.write_text(
+        "mem[500] = 16\nmem[501] = -1\nmem[502] = 500\n"
+        "mem[503] = mem[mem[502]] >> mem[501]\n",
+        encoding="utf-8",
+    )
+    assemble_file(src_file, bin_file)
+    vm = VirtualMachine()
+    vm.load_program(bin_file.read_bytes())
+    with pytest.raises(RuntimeUvmError):
+        vm.run()
