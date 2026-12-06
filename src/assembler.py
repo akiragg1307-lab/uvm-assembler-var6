@@ -5,8 +5,9 @@ from pathlib import Path
 import sys
 from typing import Optional, Sequence, TextIO
 
+from src.encoder import encode_program, format_encoded_program
 from src.errors import UvmError
-from src.parser import format_ir, parse_assembly
+from src.parser import parse_assembly
 
 EXIT_SUCCESS = 0
 EXIT_ERROR = 1
@@ -37,9 +38,19 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "-t",
         "--test",
         action="store_true",
-        help="Режим тестирования с выводом результата на экран.",
+        help="Режим тестирования с выводом машинного кода в байтах.",
     )
     return parser
+
+
+def assemble_file(input_path: Path, output_path: Path) -> bytes:
+    """Ассемблирует исходный файл и записывает двоичный результат."""
+    source_text = input_path.read_text(encoding=UTF8_ENCODING)
+    instructions = parse_assembly(source_text)
+    binary = encode_program(instructions)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_bytes(binary)
+    return binary
 
 
 def main(
@@ -47,15 +58,19 @@ def main(
     out_stream: Optional[TextIO] = None,
     err_stream: Optional[TextIO] = None,
 ) -> int:
-    """Точка входа CLI ассемблера (этап 1: разбор в IR)."""
+    """Точка входа CLI ассемблера: генерирует бинарный код и отчёт."""
     out = out_stream if out_stream is not None else sys.stdout
     err = err_stream if err_stream is not None else sys.stderr
     args = build_arg_parser().parse_args(argv)
     try:
         source_text = args.input.read_text(encoding=UTF8_ENCODING)
         instructions = parse_assembly(source_text)
+        binary = encode_program(instructions)
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_bytes(binary)
+        print(f"Размер двоичного файла: {len(binary)} байт", file=out)
         if args.test:
-            print(format_ir(instructions), file=out)
+            print(format_encoded_program(instructions), file=out)
     except (UvmError, OSError) as exc:
         print(f"Ошибка ассемблера: {exc}", file=err)
         return EXIT_ERROR
